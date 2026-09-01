@@ -15,6 +15,7 @@ No third-party dependencies. Python 3.8+.
 """
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
@@ -36,6 +37,40 @@ ENTRY_HTML = """      <article class="entry" data-title="{title_attr}" data-tags
 
 TAG_CHIP = '<button class="tag" type="button" data-tag-filter="{attr}">{label}</button>'
 
+# ---------------------------------------------------------------- analytics
+# shadow-metrics: private first-party beacon (no cookies, invisible).
+# The templates carry the snippet too; this guard re-injects it into ANY
+# emitted HTML page that is missing it (including the hand-maintained
+# 404.html), so a template edit can never silently drop tracking.
+BEACON_ENDPOINT = "https://vitals.anmolbakshi.com/api/vitals"
+BEACON_SITE = "blog.anmolbakshi.com"
+BEACON_MARKER = "<!-- shadow-metrics beacon"
+# Config travels as data-* attributes on the script tag — the page CSP is
+# script-src 'self' (no unsafe-inline), so an inline window.SM_CONFIG script
+# would be silently blocked and the beacon would fall back to defaults.
+BEACON_SNIPPET = (
+    f'  {BEACON_MARKER} (private, first-party analytics; no cookies) -->\n'
+    '  <!-- data-* config because script-src \'self\' forbids inline scripts -->\n'
+    f'  <script src="/beacon.js" defer data-endpoint="{BEACON_ENDPOINT}"'
+    f' data-site="{BEACON_SITE}"></script>\n'
+)
+
+
+def ensure_beacon(html_text: str) -> str:
+    """Idempotently inject the beacon before </body>. Never touches a page
+    that already has it. Pages without </body> are returned unchanged.
+    NOTE: match on the ORIGINAL string via re.I — str.lower() is not
+    length-preserving in Python (e.g. "İ".lower() -> "i̇"), so computing an
+    index on a lowercased copy and slicing the original could splice the
+    snippet into the middle of a tag."""
+    if BEACON_MARKER in html_text:
+        return html_text
+    m = re.search(r"</body\s*>", html_text, re.I)
+    if not m:
+        return html_text
+    idx = m.start()
+    return html_text[:idx] + BEACON_SNIPPET + html_text[idx:]
+
 
 def esc_attr(s: str) -> str:
     return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -46,10 +81,18 @@ def render_post_page(post: dict, num: int, total: int, prev_p, next_p) -> str:
     import html as _html
     tags_plain = " · ".join(post["tags"]).upper() if post["tags"] else "GENERAL"
     tags_inline = " / ".join(post["tags"]) if post["tags"] else "general"
+    # POSTMETA lives inside an HTML comment, so the ONE thing that must never
+    # survive is a "-->" sequence. The old guard replaced "--" with "-<ZWSP>-",
+    # but str.replace is non-overlapping and left-to-right: "--->" consumed the
+    # first "--" and left "-" + ">", producing "-<ZWSP>-->" — which still
+    # contains "-->". The comment closed early and the remainder of the JSON
+    # became live markup.
+    # Escaping every hyphen as - is lossless (still valid JSON, the same
+    # string once parsed) and cannot form a hyphen sequence at all.
     meta_json = json.dumps({
         "title": post["title"], "slug": post["slug"], "date": post["date"],
         "tags": post["tags"], "excerpt": post["excerpt"],
-    }, ensure_ascii=False).replace("--", "-​-")  # never break the HTML comment
+    }, ensure_ascii=False).replace("-", "\\u002d")
 
     prev_link = ('<a href="%s.html">← %s</a>' % (prev_p["slug"], _html.escape(prev_p["title"]))) if prev_p else ""
     next_link = ('<a href="%s.html">%s →</a>' % (next_p["slug"], _html.escape(next_p["title"]))) if next_p else ""
@@ -84,7 +127,7 @@ def build() -> None:
         num = i + 1
         prev_p = posts[i - 1] if i > 0 else None          # newer entry
         next_p = posts[i + 1] if i < total - 1 else None  # older entry
-        html_out = render_post_page(post, num, total, prev_p, next_p)
+        html_out = ensure_beacon(render_post_page(post, num, total, prev_p, next_p))
         (POSTS_DIR / (post["slug"] + ".html")).write_text(html_out, encoding="utf-8")
 
     # ---- archive entries + tag buttons
@@ -109,14 +152,24 @@ def build() -> None:
             date=human_date(p["date"]),
         ))
 
-    index = fill(load_template("index.html"), {
+    index = ensure_beacon(fill(load_template("index.html"), {
         "ENTRIES": "\n".join(entries) if entries else '        <p class="no-results is-shown">— Archive empty. Run <code>python3 new_post.py</code> —</p>',
         "TAG_BUTTONS": tag_buttons,
         "TOTAL": str(total).zfill(2),
         "UPDATED": human_date(datetime.now().date().isoformat()),
         "YEAR": datetime.now().year,
-    })
+    }))
     (ROOT / "index.html").write_text(index, encoding="utf-8")
+
+    # ---- beacon guard for hand-maintained pages (404.html is never
+    # regenerated from a template, so patch it in place, idempotently)
+    p404 = ROOT / "404.html"
+    if p404.exists():
+        raw404 = p404.read_text(encoding="utf-8")
+        patched = ensure_beacon(raw404)
+        if patched != raw404:
+            p404.write_text(patched, encoding="utf-8")
+            print("  - 404.html: shadow-metrics beacon injected")
 
     # ---- RSS feed
     items = []
