@@ -1,10 +1,12 @@
-<!-- POSTMETA {"title": "Multiple Vulnerabilities in GX Earth GPON Routers (CVE-2026-45431/45432/45433)", "slug": "gpon-router-vulnerabilities", "date": "2026-08-08", "tags": ["research", "hardware", "gpon", "cve"], "excerpt": "A writeup of the command injection, cleartext credential exposure, and hardcoded key issues I found in the GX Earth 2022 ONT and reported through CERT-In."} -->
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://vitals.anmolbakshi.com; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <!-- POSTMETA below the CSP meta on purpose: a meta-delivered policy
+       does not cover markup that precedes it. -->
+  <!-- POSTMETA {"title": "Multiple Vulnerabilities in GX Earth GPON Routers (CVE\u002d2026\u002d45431/45432/45433)", "slug": "gpon\u002drouter\u002dvulnerabilities", "date": "2026\u002d08\u002d08", "tags": ["research", "hardware", "gpon", "cve"], "excerpt": "A writeup of the command injection, cleartext credential exposure, and hardcoded key issues I found in the GX Earth 2022 ONT and reported through CERT\u002dIn."} -->
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="X-Content-Type-Options" content="nosniff">
   <meta http-equiv="Permissions-Policy" content="accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()">
@@ -161,5 +163,8 @@ print(f&quot;status: {r.status_code}&quot;)</code></pre>
       <span><a href="https://anmolbakshi.com" rel="me">Main dossier →</a></span>
     </footer>
   </div>
+  <!-- shadow-metrics beacon (private, first-party analytics; no cookies) -->
+  <!-- data-* config because script-src 'self' forbids inline scripts -->
+  <script src="/beacon.js" defer data-endpoint="https://vitals.anmolbakshi.com/api/vitals" data-site="blog.anmolbakshi.com"></script>
 </body>
 </html>
