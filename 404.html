@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://vitals.anmolbakshi.com; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="X-Content-Type-Options" content="nosniff">
   <meta http-equiv="Permissions-Policy" content="accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()">
   <meta name="color-scheme" content="light dark">
-  <title>404 — Page not filed · The Dispatch</title>
+  <!-- nothing here either. gobuster says hi -->
+  <title>404 · Page not filed · The Dispatch</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/fonts.css">
   <link rel="stylesheet" href="assets/style.css">
-  <script src="assets/theme.js"></script>
+  <script src="assets/theme.js" data-entrance></script>
   <script src="assets/app.js" defer></script>
+  <script src="assets/admin-auth.js" defer></script>
 </head>
 <body>
   <div class="frame">
@@ -40,18 +42,15 @@
 
     <main class="nf">
       <p class="mono nf-alert">File not found</p>
-      <p class="code">4<em>0</em>4</p>
+      <h1 class="code">4<em>0</em>4</h1>
       <p class="msg">This page was never filed, or has been redacted.</p>
       <a class="btn solid" href="index.html">Return to the archive →</a>
     </main>
 
     <footer class="site-foot mono">
-      <span>© 2026 Anmol Bakshi</span>
-      <span><a href="https://anmolbakshi.com" rel="me">Main dossier →</a></span>
+      <span>© 2027 Anmol Bakshi</span>
+      <span><a href="https://anmolbakshi.com/privacy.html">Privacy</a> · <a href="https://anmolbakshi.com" rel="me">Main dossier →</a></span>
     </footer>
   </div>
-  <!-- shadow-metrics beacon (private, first-party analytics; no cookies) -->
-  <!-- data-* config because script-src 'self' forbids inline scripts -->
-  <script src="/beacon.js" defer data-endpoint="https://vitals.anmolbakshi.com/api/vitals" data-site="blog.anmolbakshi.com"></script>
 </body>
 </html>

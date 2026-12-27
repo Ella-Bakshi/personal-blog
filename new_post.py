@@ -1,21 +1,14 @@
 #!/usr/bin/env python3
 """
-new_post.py — interactive post maker for The Dispatch.
+Asks a few questions, writes posts/<slug>.md, runs build.py.
 
-Run:   python3 new_post.py
+    python3 new_post.py
 
-It asks a few questions, lets you type/paste the post in a safe
-Markdown subset, writes posts/<slug>.md, then runs build.py so the
-index, RSS feed and search manifest pick the new entry up right away.
-When you push to GitHub, the Actions workflow rebuilds everything
-automatically — new .md files are auto-detected.
-
-No third-party dependencies. Python 3.8+.
+Exists because I will never remember the front matter format.
 """
 
 import sys
 from datetime import date
-from pathlib import Path
 
 from blog_engine import POSTS_DIR, slugify
 from build import build
@@ -27,7 +20,7 @@ BANNER = r"""
 """
 
 SYNTAX_HELP = """\
-  Supported formatting (safe Markdown subset — raw HTML is escaped):
+  Supported formatting (safe Markdown subset, raw HTML is escaped):
     ## Heading            **bold**          *italic*
     ### Subheading        `inline code`     [link](https://example.com)
     > quote               ![alt](../assets/images/img.jpg)
@@ -41,7 +34,7 @@ def ask(prompt: str, default: str = "") -> str:
     try:
         val = input("%s%s: " % (prompt, suffix)).strip()
     except (EOFError, KeyboardInterrupt):
-        print("\nAborted — nothing was written.")
+        print("\nAborted, nothing was written.")
         sys.exit(1)
     return val or default
 
@@ -56,7 +49,7 @@ def ask_multiline() -> str:
         except EOFError:
             break
         except KeyboardInterrupt:
-            print("\nAborted — nothing was written.")
+            print("\nAborted, nothing was written.")
             sys.exit(1)
         if line.strip() == "EOF":
             break
@@ -81,15 +74,15 @@ def main() -> None:
     slug = slugify(slug)
     target = POSTS_DIR / (slug + ".md")
     if target.exists():
-        overwrite = ask("'%s' already exists — overwrite? (y/N)" % slug, default="N")
+        overwrite = ask("'%s' already exists, overwrite? (y/N)" % slug, default="N")
         if overwrite.lower() != "y":
-            print("Aborted — nothing was written.")
+            print("Aborted, nothing was written.")
             sys.exit(1)
 
     print(SYNTAX_HELP)
     body = ask_multiline()
     if not body.strip():
-        print("Empty post — nothing was written.")
+        print("Empty post, nothing was written.")
         sys.exit(1)
 
     front = ["---", "title: %s" % title]
@@ -112,7 +105,7 @@ To publish:
   git add .
   git commit -m "New entry: %s"
   git push
-GitHub Actions will auto-detect the file and rebuild the site.
+GitHub does the rest.
 """ % (slug, title))
 
 

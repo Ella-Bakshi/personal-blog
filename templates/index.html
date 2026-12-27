@@ -3,23 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://vitals.anmolbakshi.com; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <!--
+    You came to a security blog to read the HTML. Good instinct, wrong target:
+    a Python script generated it from some markdown.
+    The posts are more useful. assets/admin-auth.js is more fun.
+  -->
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="X-Content-Type-Options" content="nosniff">
   <meta http-equiv="Permissions-Policy" content="accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()">
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="The Dispatch: security research, write-ups and field notes by Anmol Bakshi.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="The Dispatch — Anmol Bakshi">
+  <meta property="og:title" content="The Dispatch · Anmol Bakshi">
   <meta property="og:description" content="Security research, write-ups and field notes.">
   <meta property="og:url" content="https://blog.anmolbakshi.com/">
-  <title>The Dispatch — Anmol Bakshi</title>
+  <meta property="og:image" content="https://blog.anmolbakshi.com/assets/images/share-card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Dispatch, field notes by Anmol Bakshi">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>The Dispatch · Anmol Bakshi</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/fonts.css">
   <link rel="stylesheet" href="assets/style.css">
   <link rel="alternate" type="application/rss+xml" title="The Dispatch" href="feed.xml">
-  <script src="assets/theme.js"></script>
+  <script src="assets/theme.js" data-entrance></script>
   <script src="assets/app.js" defer></script>
+  <script src="assets/admin-auth.js" defer></script>
 </head>
 <body>
   <div class="frame">
@@ -80,11 +91,8 @@
 
     <footer class="site-foot mono">
       <span>© {{YEAR}} Anmol Bakshi</span>
-      <span><a href="feed.xml">RSS</a> · <a href="https://anmolbakshi.com" rel="me">Main dossier →</a></span>
+      <span><a href="feed.xml">RSS</a> · <a href="https://anmolbakshi.com/privacy.html">Privacy</a> · <a href="https://anmolbakshi.com" rel="me">Main dossier →</a></span>
     </footer>
   </div>
-  <!-- shadow-metrics beacon (private, first-party analytics; no cookies) -->
-  <!-- data-* config because script-src 'self' forbids inline scripts -->
-  <script src="/beacon.js" defer data-endpoint="https://vitals.anmolbakshi.com/api/vitals" data-site="blog.anmolbakshi.com"></script>
 </body>
 </html>

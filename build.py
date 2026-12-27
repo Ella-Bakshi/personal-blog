@@ -1,23 +1,14 @@
 """
-build.py — auto-detect every post in posts/*.md and rebuild the site.
+Turns posts/*.md into the blog. Writes posts/<slug>.html, index.html, feed.xml and posts.json.
 
-Regenerates:
-  - posts/<slug>.html   (one styled page per .md file)
-  - index.html          (archive with search + tags)
-  - feed.xml            (RSS 2.0)
-  - posts.json          (manifest used by client-side search)
+    python3 build.py
 
-Run it locally after adding a post:      python3 build.py
-It also runs automatically on GitHub via .github/workflows/build.yml
-every time you push — that is the "auto detect" part.
-
-No third-party dependencies. Python 3.8+.
+GitHub runs it on every push too, so don't hand-edit the generated files. You'll lose, twice.
+Plain Python 3.8+, nothing to install.
 """
 
 import json
-import re
 from datetime import datetime
-from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
 from blog_engine import (
@@ -37,39 +28,8 @@ ENTRY_HTML = """      <article class="entry" data-title="{title_attr}" data-tags
 
 TAG_CHIP = '<button class="tag" type="button" data-tag-filter="{attr}">{label}</button>'
 
-# ---------------------------------------------------------------- analytics
-# shadow-metrics: private first-party beacon (no cookies, invisible).
-# The templates carry the snippet too; this guard re-injects it into ANY
-# emitted HTML page that is missing it (including the hand-maintained
-# 404.html), so a template edit can never silently drop tracking.
-BEACON_ENDPOINT = "https://vitals.anmolbakshi.com/api/vitals"
-BEACON_SITE = "blog.anmolbakshi.com"
-BEACON_MARKER = "<!-- shadow-metrics beacon"
-# Config travels as data-* attributes on the script tag — the page CSP is
-# script-src 'self' (no unsafe-inline), so an inline window.SM_CONFIG script
-# would be silently blocked and the beacon would fall back to defaults.
-BEACON_SNIPPET = (
-    f'  {BEACON_MARKER} (private, first-party analytics; no cookies) -->\n'
-    '  <!-- data-* config because script-src \'self\' forbids inline scripts -->\n'
-    f'  <script src="/beacon.js" defer data-endpoint="{BEACON_ENDPOINT}"'
-    f' data-site="{BEACON_SITE}"></script>\n'
-)
-
-
-def ensure_beacon(html_text: str) -> str:
-    """Idempotently inject the beacon before </body>. Never touches a page
-    that already has it. Pages without </body> are returned unchanged.
-    NOTE: match on the ORIGINAL string via re.I — str.lower() is not
-    length-preserving in Python (e.g. "İ".lower() -> "i̇"), so computing an
-    index on a lowercased copy and slicing the original could splice the
-    snippet into the middle of a tag."""
-    if BEACON_MARKER in html_text:
-        return html_text
-    m = re.search(r"</body\s*>", html_text, re.I)
-    if not m:
-        return html_text
-    idx = m.start()
-    return html_text[:idx] + BEACON_SNIPPET + html_text[idx:]
+# yes, it says 2027 before 2027. planning ahead
+COPYRIGHT_YEAR = max(2027, datetime.now().year)
 
 
 def esc_attr(s: str) -> str:
@@ -81,14 +41,9 @@ def render_post_page(post: dict, num: int, total: int, prev_p, next_p) -> str:
     import html as _html
     tags_plain = " · ".join(post["tags"]).upper() if post["tags"] else "GENERAL"
     tags_inline = " / ".join(post["tags"]) if post["tags"] else "general"
-    # POSTMETA lives inside an HTML comment, so the ONE thing that must never
-    # survive is a "-->" sequence. The old guard replaced "--" with "-<ZWSP>-",
-    # but str.replace is non-overlapping and left-to-right: "--->" consumed the
-    # first "--" and left "-" + ">", producing "-<ZWSP>-->" — which still
-    # contains "-->". The comment closed early and the remainder of the JSON
-    # became live markup.
-    # Escaping every hyphen as - is lossless (still valid JSON, the same
-    # string once parsed) and cannot form a hyphen sequence at all.
+    # This JSON sits inside an HTML comment, so it can never contain "-->".
+    # Replacing "--" is not enough: "--->" walks straight past it, and then your post title
+    # is live markup. Ask me how I know. Escaping every hyphen is still valid JSON.
     meta_json = json.dumps({
         "title": post["title"], "slug": post["slug"], "date": post["date"],
         "tags": post["tags"], "excerpt": post["excerpt"],
@@ -112,30 +67,37 @@ def render_post_page(post: dict, num: int, total: int, prev_p, next_p) -> str:
         "TOTAL": str(total).zfill(2),
         "PREV_LINK": prev_link,
         "NEXT_LINK": next_link,
-        "YEAR": datetime.now().year,
+        "YEAR": COPYRIGHT_YEAR,
     })
 
 
 def build() -> None:
     posts = [read_post(p) for p in post_files()]
-    # newest first; ties broken by slug for stability
-    posts.sort(key=lambda p: (p["date"], p["slug"]), reverse=True)
+    # newest first; same-day posts fall back to slug order
+    posts.sort(key=lambda p: p["slug"])
+    posts.sort(key=lambda p: p["date"], reverse=True)
     total = len(posts)
 
-    # ---- individual post pages (with prev/next wired up)
+    # post pages
     for i, post in enumerate(posts):
-        num = i + 1
+        num = total - i  # oldest post is 01
         prev_p = posts[i - 1] if i > 0 else None          # newer entry
         next_p = posts[i + 1] if i < total - 1 else None  # older entry
-        html_out = ensure_beacon(render_post_page(post, num, total, prev_p, next_p))
+        html_out = render_post_page(post, num, total, prev_p, next_p)
         (POSTS_DIR / (post["slug"] + ".html")).write_text(html_out, encoding="utf-8")
 
-    # ---- archive entries + tag buttons
+    # a page without a .md is a post I deleted. take the hint
+    keep = {p["slug"] for p in posts}
+    for page in POSTS_DIR.glob("*.html"):
+        if page.stem not in keep:
+            page.unlink()
+
+    # front page
     import html as _html
     all_tags = sorted({t for p in posts for t in p["tags"]}, key=str.lower)
     tag_buttons = "\n".join(
         "        " + TAG_CHIP.format(attr=esc_attr(t), label=_html.escape(t)) for t in all_tags
-    ) or "        <span class=\"mono\">—</span>"
+    ) or "        <span class=\"mono\">None</span>"
 
     entries = []
     for i, p in enumerate(posts):
@@ -146,32 +108,22 @@ def build() -> None:
             title_attr=esc_attr(p["title"]),
             tags_attr=esc_attr("|".join(p["tags"])),
             excerpt_attr=esc_attr(p["excerpt"]),
-            num=str(i + 1).zfill(2), total=str(total).zfill(2),
+            num=str(total - i).zfill(2), total=str(total).zfill(2),
             slug=p["slug"], title=_html.escape(p["title"]),
             excerpt=_html.escape(p["excerpt"]), tag_chips=chips,
             date=human_date(p["date"]),
         ))
 
-    index = ensure_beacon(fill(load_template("index.html"), {
-        "ENTRIES": "\n".join(entries) if entries else '        <p class="no-results is-shown">— Archive empty. Run <code>python3 new_post.py</code> —</p>',
+    index = fill(load_template("index.html"), {
+        "ENTRIES": "\n".join(entries) if entries else '        <p class="no-results is-shown">Archive empty. Run <code>python3 new_post.py</code></p>',
         "TAG_BUTTONS": tag_buttons,
         "TOTAL": str(total).zfill(2),
         "UPDATED": human_date(datetime.now().date().isoformat()),
-        "YEAR": datetime.now().year,
-    }))
+        "YEAR": COPYRIGHT_YEAR,
+    })
     (ROOT / "index.html").write_text(index, encoding="utf-8")
 
-    # ---- beacon guard for hand-maintained pages (404.html is never
-    # regenerated from a template, so patch it in place, idempotently)
-    p404 = ROOT / "404.html"
-    if p404.exists():
-        raw404 = p404.read_text(encoding="utf-8")
-        patched = ensure_beacon(raw404)
-        if patched != raw404:
-            p404.write_text(patched, encoding="utf-8")
-            print("  - 404.html: shadow-metrics beacon injected")
-
-    # ---- RSS feed
+    # RSS, for the four of you
     items = []
     for p in posts:
         try:
@@ -193,7 +145,7 @@ def build() -> None:
     feed = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<rss version="2.0">\n  <channel>\n'
-        "    <title>%s — %s</title>\n"
+        "    <title>%s · %s</title>\n"
         "    <link>%s</link>\n"
         "    <description>Security research, write-ups and field notes.</description>\n"
         "    <language>en</language>\n%s\n  </channel>\n</rss>\n"
@@ -201,7 +153,7 @@ def build() -> None:
     )
     (ROOT / "feed.xml").write_text(feed, encoding="utf-8")
 
-    # ---- search manifest
+    # what the search box reads
     manifest = [{
         "title": p["title"], "slug": p["slug"], "date": p["date"],
         "tags": p["tags"], "excerpt": p["excerpt"],

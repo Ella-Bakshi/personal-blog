@@ -1,19 +1,36 @@
-/* THE DISPATCH — theme toggle, client-side search & tag filtering.
-   No inline handlers (strict CSP: script-src 'self'). */
+/* The Dispatch. Theme button, search, tags.
+   All of it runs in your browser, so whatever you are about to inject, you are injecting
+   into yourself. */
 (function () {
   'use strict';
 
-  /* ---------- theme toggle ---------- */
+  /* light / dark */
+  function fadeTheme(apply){
+    var root = document.documentElement;
+    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var id = fadeTheme.id = (fadeTheme.id || 0) + 1;
+    var swap = function(){ root.classList.add('theme-switching'); apply(); };
+    var done = function(){ if(id === fadeTheme.id) root.classList.remove('theme-switching'); };
+    if(still || !document.startViewTransition){
+      swap();
+      requestAnimationFrame(function(){ requestAnimationFrame(done); });
+      return;
+    }
+    var vt = document.startViewTransition(swap);
+    vt.ready.catch(function(){});
+    vt.finished.then(done, done);
+  }
   var toggle = document.getElementById('theme-toggle');
   if (toggle) {
     toggle.addEventListener('click', function () {
       var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try { localStorage.setItem('dispatch-theme', next); } catch (e) { /* ignore */ }
+      var apply = function () { document.documentElement.setAttribute('data-theme', next); };
+      fadeTheme(apply);
+      try { localStorage.setItem('dispatch-theme', next); } catch (e) { /* private mode, fine, forget it */ }
     });
   }
 
-  /* ---------- archive search + tag filter ---------- */
+  /* search and tags. More search engine than posts so far, I plan ahead */
   var list = document.getElementById('archive');
   if (!list) return;
 
@@ -59,46 +76,65 @@
   });
 })();
 
-/* ---------- scroll reveal — mirrors the anmolbakshi.com dossier ---------- */
-(function () {
+/* entrances, same code as the main site */
+(function(){
   'use strict';
-  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduce || !('IntersectionObserver' in window)) return;
+  var root = document.documentElement;
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(still || !('IntersectionObserver' in window)){ root.classList.remove('motion-wait'); return; }
 
-  document.querySelectorAll('.hero h1, .post-head h1').forEach(function (el) {
-    el.classList.add('reveal-title');
-  });
-  ['.hero-kicker', '.hero-lede', '.hero-sub',
-   '.ticker', '.controls', '.archive-meta',
-   '.post-kicker', '.post-head .standfirst', '.post-byline',
-   '.article', '.fig-rule', '.post-nav'
-  ].forEach(function (sel) {
-    document.querySelectorAll(sel).forEach(function (el) { el.classList.add('reveal'); });
-  });
-  var archive = document.getElementById('archive');
-  if (archive) archive.classList.add('reveal-stagger');
+  var SELECTORS = [
+    '.ticker',
+    '.hero-kicker',
+    '.hero h1',
+    '.hero-lede',
+    '.hero-sub',
+    '.controls',
+    '.archive-meta',
+    '.archive .entry',
+    '.post-kicker',
+    '.post-head h1',
+    '.post-head .standfirst',
+    '.post-byline',
+    '.article > *',
+    '.fig-rule',
+    '.post-nav',
+    '.nf > *'
+  ];
+  document.querySelectorAll(SELECTORS.join(',')).forEach(function(el){ el.classList.add('rise'); });
 
-  var io = new IntersectionObserver(function (entries) {
-    entries.forEach(function (en) {
-      if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); }
+  /* things that show up together go one after another, 60ms apart */
+  var io = new IntersectionObserver(function(entries){
+    entries.filter(function(en){ return en.isIntersecting; })
+      .sort(function(a, b){
+        return (a.boundingClientRect.top - b.boundingClientRect.top) || (a.boundingClientRect.left - b.boundingClientRect.left);
+      })
+      .forEach(function(en, i){
+        var el = en.target;
+        io.unobserve(el);
+        el.style.setProperty('--rise-delay', Math.min(i, 8) * 60 + 'ms');
+        el.classList.add('is-in');
+      });
+    /* you scrolled past it before it could make an entrance. no hard feelings, just show it */
+    document.querySelectorAll('.rise:not(.is-in)').forEach(function(el){
+      if(el.getBoundingClientRect().bottom >= 0) return;
+      io.unobserve(el);
+      el.classList.remove('rise', 'rule-in');
     });
-  }, { threshold: 0.01, rootMargin: '0px 0px -40px 0px' });
+  }, { rootMargin: '0px 0px -40px 0px' });
+  document.querySelectorAll('.rise').forEach(function(el){ io.observe(el); });
 
-  document.querySelectorAll('.reveal, .reveal-title, .reveal-stagger').forEach(function (el) {
-    io.observe(el);
+  /* played once, now clean up. Leftover classes are how hover effects break */
+  document.addEventListener('animationend', function(e){
+    if(e.animationName !== 'rise') return;
+    e.target.classList.remove('rise', 'is-in');
+    e.target.style.removeProperty('--rise-delay');
   });
-
-  /* Above-the-fold masthead/hero: fade in immediately on load. */
-  requestAnimationFrame(function () {
-    document.querySelectorAll('.hero .reveal-title, .hero .reveal, .ticker.reveal').forEach(function (el, i) {
-      setTimeout(function () { el.classList.add('is-in'); }, 60 + i * 70);
-    });
-  });
-
-  /* Safety net: never leave content hidden if the observer misfires. */
-  setTimeout(function () {
-    document.querySelectorAll('.reveal, .reveal-title, .reveal-stagger').forEach(function (el) {
-      el.classList.add('is-in');
-    });
-  }, 1500);
+  root.classList.remove('motion-wait');
 })();
+
+/* still reading? */
+if (window.console) {
+  console.log('%cReading the source instead of the posts. Respect.', 'font:italic 20px Georgia,serif;color:#b8432f');
+  console.log('There is an adminAuth() on this page. There is no admin. Work that one out.');
+}

@@ -1,19 +1,11 @@
 """
-blog_engine.py — shared engine for The Dispatch.
+The bits build.py and new_post.py share: a small Markdown renderer, front matter, templates.
 
-Used by both new_post.py (the interactive maker) and build.py (the
-auto-detection builder). Contains:
-
-  - a SAFE mini-Markdown renderer (all raw HTML is escaped first, so a
-    post can never inject scripts into the site)
-  - front-matter parsing for posts/*.md
-  - template filling (templates/*.html use {{PLACEHOLDER}} tokens)
-
-No third-party dependencies. Python 3.8+.
+The renderer escapes all HTML first and only then adds its own tags. It's my blog and I still
+don't trust the author.
 """
 
 import html
-import json
 import re
 from datetime import datetime, date
 from pathlib import Path
@@ -25,17 +17,17 @@ SITE_URL = "https://blog.anmolbakshi.com"
 SITE_NAME = "The Dispatch"
 AUTHOR = "Anmol Bakshi"
 
-# ---------------------------------------------------------------- slugs
+# slugs
 
 def slugify(title: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     return slug or "untitled"
 
 
-# ---------------------------------------------------------------- front matter
+# front matter
 
 def parse_front_matter(text: str) -> dict:
-    """Parse a .md post: --- key: value --- block followed by markdown body."""
+    """Split a post into front matter and body."""
     meta = {"title": "Untitled", "date": "", "tags": [], "excerpt": ""}
     body = text
     m = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", text, re.S)
@@ -55,46 +47,39 @@ def parse_front_matter(text: str) -> dict:
     return meta
 
 
-# ---------------------------------------------------------------- markdown (safe)
+# markdown
 
 def _esc(text: str) -> str:
     return html.escape(text, quote=False)
 
 
 def _attr(text: str) -> str:
-    """Escape RAW text for a double-quoted attribute context — quotes MUST be
-    escaped here (html.escape(quote=False) leaves `"` alive, which allowed an
-    attribute breakout via alt text: ![x" onerror="...](url))."""
+    """Escape raw text for a "..." attribute.
+
+    Quotes included. Without them, ![x" onerror="...](url) is an XSS in your own alt text.
+    """
     return (text.replace("&", "&amp;").replace('"', "&quot;")
                 .replace("<", "&lt;").replace(">", "&gt;")
                 .replace("'", "&#39;"))
 
 
 def _attr_escaped(text: str) -> str:
-    """Attribute-escape text that has ALREADY been through _esc().
+    """Escape quotes in text that already went through _esc().
 
-    _esc() is html.escape(quote=False): & < > are done, quotes are not. Running
-    the full _attr() over that output double-escaped every ampersand, so an alt
-    of "Cats & dogs" rendered literally as "Cats &amp; dogs". Only the quotes
-    are still outstanding, so only the quotes get escaped.
+    Only the quotes. Run the full _attr() again and "Cats & dogs" turns into "Cats &amp; dogs".
     """
     return text.replace('"', "&quot;").replace("'", "&#39;")
 
 
 def _safe_url(url: str) -> str:
-    """Allow http(s), mailto and relative links only — kills javascript: etc.
+    """Allow http(s), mailto and relative links. Everything else, javascript: included, is dropped.
 
-    The negative lookahead must reject BOTH slashes and backslashes after the
-    leading "/". A URL parser following the WHATWG spec treats "\\" as "/"
-    inside a special-scheme URL, so "/\\evil.com" (and "/\\/evil.com") is a
-    protocol-relative URL in every current browser:
-        new URL("/\\evil.com", "https://blog.example.com")  ->  https://evil.com/
-    The old (?!/) lookahead only blocked "//", so those forms passed the
-    "relative links only" filter and silently navigated off-site.
+    The lookahead has to reject "\\" as well as "/". Browsers treat them the same, so "/\\evil.com"
+    looks relative and goes to evil.com. Every "relative URLs only" filter misses this once.
+    Mine did.
     """
     url = url.strip()
-    # A backslash or control character has no legitimate place in a URL we
-    # emit; both are only ever used to confuse the parser boundary.
+    # nobody puts a backslash or a control character in a URL by accident
     if re.search(r"[\\\x00-\x1f\x7f]", url):
         return "#"
     if re.match(r"^(https?://|mailto:|/(?![/\\])|\./|\.\./|#)", url, re.I):
@@ -102,19 +87,16 @@ def _safe_url(url: str) -> str:
     return "#"
 
 
-# Sentinel used to hold code-span contents out of the later inline passes.
-# \x00 is stripped from all input, so it cannot be spoofed by a post.
+# Placeholder for code spans while the other formatting runs. NULs are stripped from the
+# input, so a post can't fake one. Go on, try.
 _CODE_OPEN, _CODE_CLOSE = "\x00c", "c\x00"
 
 
 def _inline(text: str) -> str:
-    """Inline formatting on already-escaped text.
+    """Bold, links, images and code spans, on text that is already escaped.
 
-    Code spans are extracted FIRST and reinserted LAST. Previously they were
-    merely rewritten to <code>...</code> before the emphasis/image/link passes
-    ran over the whole string, so `[x](y)` inside backticks became a live <a>
-    and `![x](y)` became a real <img> — a code span could not display literal
-    Markdown at all. On a blog whose posts quote payloads, that matters.
+    Code spans come out first and go back in last, or a payload quoted in backticks
+    becomes a real link. This blog is mostly payloads quoted in backticks.
     """
     spans: list = []
 
@@ -140,7 +122,7 @@ def _inline(text: str) -> str:
         text,
     )
 
-    # restore code spans verbatim
+    # put the code spans back
     def _pop(m):
         return "<code>%s</code>" % spans[int(m.group(1))]
 
@@ -150,8 +132,8 @@ def _inline(text: str) -> str:
 
 
 def render_markdown(md: str) -> str:
-    """Render the supported Markdown subset to safe HTML."""
-    # Strip NULs so a post can never forge the code-span sentinel in _inline().
+    """Markdown in, safe HTML out."""
+    # no NULs, see _inline()
     lines = md.replace("\r\n", "\n").replace("\x00", "").split("\n")
     out, i = [], 0
     while i < len(lines):
@@ -165,10 +147,9 @@ def render_markdown(md: str) -> str:
                 buf.append(lines[i])
                 i += 1
             i += 1  # skip closing fence
-            out.append("<pre><code>%s</code></pre>" % html.escape("\n".join(buf)))
+            out.append("<pre tabindex=\"0\"><code>%s</code></pre>" % html.escape("\n".join(buf)))
             continue
 
-        # blank
         if not line.strip():
             i += 1
             continue
@@ -231,7 +212,7 @@ def render_markdown(md: str) -> str:
             out.append("<ol>" + "".join("<li>%s</li>" % _inline(_esc(x)) for x in items) + "</ol>")
             continue
 
-        # paragraph (gather until blank line / block start)
+        # none of the above, so a paragraph
         buf = [line]
         i += 1
         while i < len(lines) and lines[i].strip() and not re.match(
@@ -244,7 +225,7 @@ def render_markdown(md: str) -> str:
     return "\n".join(out)
 
 
-# ---------------------------------------------------------------- helpers
+# helpers
 
 def human_date(iso: str) -> str:
     try:
@@ -255,14 +236,11 @@ def human_date(iso: str) -> str:
 
 
 def fill(template: str, mapping: dict) -> str:
-    """Substitute {{TOKEN}} placeholders in ONE pass.
+    """Fill in {{TOKEN}}s, in one pass.
 
-    The old loop replaced tokens sequentially, so a value substituted early
-    could itself contain a later token and get expanded: a post title of
-    "{{CONTENT}}" landed in TITLE_ATTR, and the subsequent CONTENT pass then
-    injected the full rendered post body — raw HTML, unescaped quotes — into a
-    double-quoted attribute. Substituted text must never be rescanned.
-    Unknown tokens are left verbatim so a typo is visible instead of silent.
+    One pass matters. Loop over the tokens and a post titled "{{CONTENT}}" pastes the whole post
+    into an attribute. Template injection, in my own blog, by me. Unknown tokens are left
+    alone so typos show up.
     """
     return re.sub(
         r"\{\{(\w+)\}\}",
@@ -281,17 +259,13 @@ def post_files():
 
 def read_post(path: Path) -> dict:
     meta = parse_front_matter(path.read_text(encoding="utf-8"))
-    # Normalise the filename into a slug instead of trusting it. The slug is
-    # interpolated straight into href="posts/{slug}.html", og:url, the
-    # prev/next links and feed.xml <link>/<guid> WITHOUT escaping, so a file
-    # named `x" onmouseover="...().md` became an attribute breakout and a
-    # malformed feed. slugify() is idempotent for well-formed names, so
-    # existing posts keep their URLs.
+    # The filename ends up unescaped in links, og:url and the feed, so slugify it here.
+    # A file called `x" onmouseover="...().md` used to work. It was a fun afternoon.
     meta["slug"] = slugify(path.stem)
     if not meta["date"]:
         meta["date"] = date.today().isoformat()
     if not meta["excerpt"]:
-        # fall back to first paragraph of the body
+        # no excerpt? steal the first paragraph
         first = meta["body"].strip().split("\n\n", 1)[0]
         meta["excerpt"] = re.sub(r"[#>*`\[\]]", "", first)[:180].strip()
     return meta

@@ -3,9 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://vitals.anmolbakshi.com; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
-  <!-- POSTMETA below the CSP meta on purpose: a meta-delivered policy
-       does not cover markup that precedes it. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+  <!-- must stay below the CSP tag, the policy only covers what comes after it -->
   <!-- POSTMETA {"title": "Multiple Vulnerabilities in GX Earth GPON Routers (CVE\u002d2026\u002d45431/45432/45433)", "slug": "gpon\u002drouter\u002dvulnerabilities", "date": "2026\u002d08\u002d08", "tags": ["research", "hardware", "gpon", "cve"], "excerpt": "A writeup of the command injection, cleartext credential exposure, and hardcoded key issues I found in the GX Earth 2022 ONT and reported through CERT\u002dIn."} -->
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="X-Content-Type-Options" content="nosniff">
@@ -16,13 +15,19 @@
   <meta property="og:title" content="Multiple Vulnerabilities in GX Earth GPON Routers (CVE-2026-45431/45432/45433)">
   <meta property="og:description" content="A writeup of the command injection, cleartext credential exposure, and hardcoded key issues I found in the GX Earth 2022 ONT and reported through CERT-In.">
   <meta property="og:url" content="https://blog.anmolbakshi.com/posts/gpon-router-vulnerabilities.html">
-  <title>Multiple Vulnerabilities in GX Earth GPON Routers (CVE-2026-45431/45432/45433) — The Dispatch · Anmol Bakshi</title>
+  <meta property="og:image" content="https://blog.anmolbakshi.com/assets/images/share-card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Dispatch, field notes by Anmol Bakshi">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Multiple Vulnerabilities in GX Earth GPON Routers (CVE-2026-45431/45432/45433) · The Dispatch · Anmol Bakshi</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/fonts.css">
   <link rel="stylesheet" href="../assets/style.css">
   <link rel="alternate" type="application/rss+xml" title="The Dispatch" href="../feed.xml">
-  <script src="../assets/theme.js"></script>
+  <script src="../assets/theme.js" data-entrance></script>
   <script src="../assets/app.js" defer></script>
+  <script src="../assets/admin-auth.js" defer></script>
 </head>
 <body>
   <div class="frame">
@@ -71,18 +76,18 @@
 <h2>Command injection in the diagnostics page</h2>
 <p>Router diagnostic tools are a common source of command injection because they shell out to system binaries like <code>ping</code> and <code>traceroute</code>, and the input often isn't sanitized. This device was a good example.</p>
 <p>The IPv4 ping endpoint had input validation. The IPv6 ping and both traceroute endpoints did not:</p>
-<pre><code>POST /boaform/formPing6
+<pre tabindex="0"><code>POST /boaform/formPing6
 POST /boaform/formTracert
 POST /boaform/formTracert6</code></pre>
 <p>The <code>pingAddr</code> parameter was passed to a shell without sanitization. A semicolon and an appended command was enough:</p>
-<pre><code>POST /boaform/formPing6 HTTP/1.1
+<pre tabindex="0"><code>POST /boaform/formPing6 HTTP/1.1
 Host: 192.168.1.1
 Authorization: Basic [credentials]
 Content-Type: application/x-www-form-urlencoded
 
 pingAddr=;id&amp;wanif=65535&amp;submit-url=/admin/ping6.asp</code></pre>
 <p>Response:</p>
-<pre><code>uid=0(Asianet) gid=0</code></pre>
+<pre tabindex="0"><code>uid=0(Asianet) gid=0</code></pre>
 <p>Root, because the Boa web server itself runs as UID 0. From there I could read <code>/etc/shadow</code>, dump the filesystem, extract config files, and establish persistence. The same injection worked on the traceroute endpoints (<code>;ls /</code> returned the root directory listing).</p>
 <p>The detail worth noting is that IPv4 ping was patched and the other three endpoints weren't. That points to a fix applied to one handler without checking for the same pattern elsewhere, the kind of incomplete remediation that leaves the bug class open while creating the impression it was handled.</p>
 <p>This is <strong>CVE-2026-45431</strong> (CWE-78, OS command injection), CVSS 4.0 score <strong>8.7 (HIGH)</strong>, vector <code>CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N</code>.</p>
@@ -99,7 +104,7 @@ pingAddr=;id&amp;wanif=65535&amp;submit-url=/admin/ping6.asp</code></pre>
 <p>TR-069 is the protocol ISPs use to manage CPE at scale. The router checks in with an Auto Configuration Server (ACS), here <code>cwmp.asianetdigital.net:8088</code>, which returns provisioning, configuration, and firmware instructions. Two issues stood out, both confirmable without touching anything but my own device.</p>
 <p>First, the traffic was plain HTTP. The web management interface and the TR-069 exchange both put credentials on the wire in cleartext, so anyone able to observe the traffic can capture authentication material. This is <strong>CVE-2026-45432</strong> (CWE-319, cleartext transmission of sensitive information), CVSS 4.0 score <strong>8.7 (HIGH)</strong>, vector <code>CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N</code>.</p>
 <p>Second, the provisioning model was permissive. To see how the ACS identified a device, I wrote a small TR-069 client that sends an <code>Inform</code> (the boot-time registration message) with fabricated device identifiers:</p>
-<pre><code>#!/usr/bin/env python3
+<pre tabindex="0"><code>#!/usr/bin/env python3
 import requests
 
 URL = &quot;http://cwmp.asianetdigital.net:8088/&quot;
@@ -152,19 +157,16 @@ print(f&quot;status: {r.status_code}&quot;)</code></pre>
       <div class="fig-rule mono"><span>End of entry № 02</span><span>Fig. 02</span></div>
 
       <nav class="post-nav" aria-label="More entries">
-        <span><a href="welcome-to-the-blog-what-to-expect.html">← Welcome to the Blog: What to Expect</a></span>
-        <a href="../index.html">Index</a>
         <span></span>
+        <a href="../index.html">Index</a>
+        <span><a href="welcome-to-the-blog-what-to-expect.html">Welcome to the Blog: What to Expect →</a></span>
       </nav>
     </article>
 
     <footer class="site-foot mono">
-      <span>© 2026 Anmol Bakshi</span>
-      <span><a href="https://anmolbakshi.com" rel="me">Main dossier →</a></span>
+      <span>© 2027 Anmol Bakshi</span>
+      <span><a href="https://anmolbakshi.com/privacy.html">Privacy</a> · <a href="https://anmolbakshi.com" rel="me">Main dossier →</a></span>
     </footer>
   </div>
-  <!-- shadow-metrics beacon (private, first-party analytics; no cookies) -->
-  <!-- data-* config because script-src 'self' forbids inline scripts -->
-  <script src="/beacon.js" defer data-endpoint="https://vitals.anmolbakshi.com/api/vitals" data-site="blog.anmolbakshi.com"></script>
 </body>
 </html>
