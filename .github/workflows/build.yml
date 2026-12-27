@@ -1,7 +1,6 @@
 name: Rebuild blog
 
-# Auto-detects new posts/*.md files on every push and regenerates
-# index.html, feed.xml, posts.json and the per-post HTML pages.
+# push a .md, get a blog
 
 on:
   push:
@@ -10,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  pages: write
 
 concurrency:
   group: pages-rebuild
@@ -19,8 +19,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # Actions pinned by commit SHA (mutable tags = supply-chain risk on a
-      # workflow with contents:write that pushes to the live site).
+      # Pinned by SHA because this job can push to the live site and tags can be moved.
+      # I do this for a living, I'm not getting owned by a yml file.
       # v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       # v5.6.0
@@ -30,9 +30,16 @@ jobs:
         run: python3 build.py
 
       - name: Commit regenerated files
+        id: commit
         uses: stefanzweifel/git-auto-commit-action@b863ae1933cb653a53c021fe36dbb774e1fb9403 # v5.2.0
         with:
           commit_message: "chore: auto-rebuild archive (new/changed posts detected)"
-          # 404.html included: build.py idempotently ensures the shadow-metrics
-          # beacon is present there too (it is not generated from a template).
-          file_pattern: "index.html feed.xml posts.json posts/*.html 404.html"
+          file_pattern: "index.html feed.xml posts.json posts/*.html"
+
+      # GitHub ignores commits made by a workflow when it decides to publish Pages. Without this
+      # the rebuilt post sits in the repo, perfect and invisible, until the next push.
+      - name: Publish the rebuilt pages
+        if: steps.commit.outputs.changes_detected == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
